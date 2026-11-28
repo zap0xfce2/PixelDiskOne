@@ -99,7 +99,8 @@ resp="$(
 IFS=$'\t' read -r mp4_url episode_date <<< "$(printf '%s' "$resp" | pick_episode_before_date "$(date +%Y%m%d)")"
 
 if (( RANDOM_MODE )); then
-  total="$(printf '%s' "$resp" | jq '.result.queryInfo.resultCount // 0')"
+  # totalResults = alle Treffer; resultCount wäre nur die Seitengröße (SIZE)
+  total="$(printf '%s' "$resp" | jq '.result.queryInfo.totalResults // 0')"
 
   mp4_url=""
   episode_date=""
