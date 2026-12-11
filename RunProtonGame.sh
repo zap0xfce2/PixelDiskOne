@@ -2,7 +2,12 @@
 set -euo pipefail
 
 EXE="$1"
-PROTON_VERSION="$2"
+# Ordnername unter steamapps/common; ohne Angabe Proton Experimental
+DEFAULT_PROTON_VERSION="Proton - Experimental"
+PROTON_VERSION="${2:-$DEFAULT_PROTON_VERSION}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/Splash.sh"
 
 EXE_DIR="$(dirname "$EXE")"
 APPID_FILE="$EXE_DIR/steam_appid.txt"
@@ -23,14 +28,20 @@ EXE_STEM="${EXE_BASENAME%.*}"           # z.B. Dispatch
 MUTE_FILE="$HOME/.mute"
 touch "$MUTE_FILE"
 
-# Notification senden da der Start ein wenig dauern kann
-notify-send "Diskette eingelegt" "$EXE_STEM wird gestartet." -i "/home/retro/PixelDiskOne/floppy-disk.png" -t "5000"
+STARTUP_TIMEOUT_SECS=120
+PROTON_WINDOW_CLASS="steam_proton"
+
+# Proton setzt WM_CLASS ohne SteamAppId-Env fest auf "steam_proton" (nicht auf den EXE-Namen)
+game_window_visible() {
+  xdotool search --onlyvisible --class "^${PROTON_WINDOW_CLASS}\$" &>/dev/null
+}
 
 cleanup() {
   echo "cleanup: beende Proton/Wine für $EXE_BASENAME" >&2
 
   # Mute-File aufräumen
   rm -f "$MUTE_FILE" 2>/dev/null || true
+  stop_splash
 
   # erst höflich: wineserver zu diesem Prefix beenden
   WINEPREFIX="$STEAM_COMPAT_DATA_PATH/pfx" wineserver -k 2>/dev/null || true
@@ -50,10 +61,22 @@ cleanup() {
 # Signals vom Python-Prozess (SIGTERM) abfangen
 trap cleanup TERM INT QUIT
 
+# Ladesplash bleibt stehen, bis das Spielfenster erscheint (Proton-Start dauert)
+start_splash
+
 cd "$EXE_DIR"
 
 # wichtig: KEIN exec, damit das Script selbst das Signal bekommt
 "$PROTON" run "$EXE" &
 child=$!
+
+# sleep im Hintergrund, damit der Trap sofort greift (Main.py schickt nach 1 s SIGKILL)
+waited=0
+while kill -0 "$child" 2>/dev/null && ! game_window_visible && (( waited < STARTUP_TIMEOUT_SECS )); do
+  sleep 1 &
+  wait $!
+  waited=$((waited + 1))
+done
+stop_splash
 
 wait "$child"

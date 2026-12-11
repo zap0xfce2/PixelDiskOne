@@ -31,8 +31,8 @@ for arg in "${@:3}"; do
   esac
 done
 
-DEFAULT_SPLASH_PNG="/home/retro/Bilder/LoadingScreen.png"
-SPLASH_PNG="$DEFAULT_SPLASH_PNG"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/Splash.sh"
 
 # Mute-File für Ducking
 MUTE_FILE="$HOME/.mute"
@@ -41,28 +41,11 @@ touch "$MUTE_FILE"
 
 WINDOW_TITLE="MediathekPlayer"
 
-splash_pid=""
-
 cleanup() {
   rm -f "$MUTE_FILE" 2>/dev/null || true
   stop_splash
 }
 trap cleanup EXIT INT TERM QUIT
-
-start_splash() {
-  if [[ -n "${SPLASH_PNG}" && -f "${SPLASH_PNG}" ]]; then
-    feh --fullscreen --hide-pointer --auto-zoom "${SPLASH_PNG}" >/dev/null 2>&1 &
-    splash_pid=$!
-  fi
-}
-
-stop_splash() {
-  if [[ -n "${splash_pid}" ]] && kill -0 "${splash_pid}" 2>/dev/null; then
-    kill "${splash_pid}" 2>/dev/null || true
-    wait "${splash_pid}" 2>/dev/null || true
-  fi
-  splash_pid=""
-}
 
 pick_episode_before_date() {
   # Nimmt die neueste Folge deren Datum <= date_limit ist.
@@ -81,8 +64,10 @@ pick_episode_before_date() {
     | sort_by(.timestamp) | reverse
     | map(select(.day <= $date_limit))
     | .[0]
-    | [(.url_video_hd // .url_video), (.timestamp | tonumber | strflocaltime("%d.%m.%Y"))]
-    | select(.[0] != null)
+    | if . == null then empty else
+        [(.url_video_hd // .url_video), (.timestamp | tonumber | strflocaltime("%d.%m.%Y"))]
+        | select(.[0] != null)
+      end
     | @tsv
   '
 }
@@ -98,8 +83,8 @@ resp="$(
     --data "$(jq -nc --arg t "$TOPIC_QUERY" --arg c "$CHANNEL_QUERY" --argjson size "$SIZE" '
       {
         queries: [
-          { fields: ["topic"],   query: $t },
-          { fields: ["channel"], query: $c }
+          { fields: ["topic", "title"], query: $t },
+          { fields: ["channel"],        query: $c }
         ],
         sortBy: "timestamp",
         sortOrder: "desc",
@@ -114,46 +99,49 @@ resp="$(
 IFS=$'\t' read -r mp4_url episode_date <<< "$(printf '%s' "$resp" | pick_episode_before_date "$(date +%Y%m%d)")"
 
 if (( RANDOM_MODE )); then
-  total="$(printf '%s' "$resp" | jq '.result.queryInfo.resultCount')"
+  # totalResults = alle Treffer; resultCount wäre nur die Seitengröße (SIZE)
+  total="$(printf '%s' "$resp" | jq '.result.queryInfo.totalResults // 0')"
 
   mp4_url=""
   episode_date=""
-  for _ in $(seq 1 "$MAX_RANDOM_RETRIES"); do
-    random_offset=$(( (RANDOM * 32768 + RANDOM) % total ))
-    _result="$(
-      curl -sS \
-        -H 'content-type: application/json' \
-        -H 'accept: application/json' \
-        --data "$(jq -nc \
-          --arg t "$TOPIC_QUERY" \
-          --arg c "$CHANNEL_QUERY" \
-          --argjson offset "$random_offset" '
-          {
-            queries: [
-              { fields: ["topic"],   query: $t },
-              { fields: ["channel"], query: $c }
-            ],
-            sortBy: "timestamp",
-            sortOrder: "desc",
-            future: false,
-            offset: $offset,
-            size: 1
-          }
-        ')" \
-        "$API_URL" \
-      | jq -r '
-          .result.results[0]
-          | select((.title // "") | test("Gebärdensprache"; "i") | not)
-          | [(.url_video_hd // .url_video), (.timestamp | tonumber | strflocaltime("%d.%m.%Y"))]
-          | select(.[0] != null)
-          | @tsv
-        '
-    )"
-    if [[ -n "$_result" ]]; then
-      IFS=$'\t' read -r mp4_url episode_date <<< "$_result"
-      break
-    fi
-  done
+  if (( total > 0 )); then
+    for _ in $(seq 1 "$MAX_RANDOM_RETRIES"); do
+      random_offset=$(( (RANDOM * 32768 + RANDOM) % total ))
+      _result="$(
+        curl -sS \
+          -H 'content-type: application/json' \
+          -H 'accept: application/json' \
+          --data "$(jq -nc \
+            --arg t "$TOPIC_QUERY" \
+            --arg c "$CHANNEL_QUERY" \
+            --argjson offset "$random_offset" '
+            {
+              queries: [
+                { fields: ["topic", "title"], query: $t },
+                { fields: ["channel"],        query: $c }
+              ],
+              sortBy: "timestamp",
+              sortOrder: "desc",
+              future: false,
+              offset: $offset,
+              size: 1
+            }
+          ')" \
+          "$API_URL" \
+        | jq -r '
+            .result.results[0]
+            | select((.title // "") | test("Gebärdensprache"; "i") | not)
+            | [(.url_video_hd // .url_video), (.timestamp | tonumber | strflocaltime("%d.%m.%Y"))]
+            | select(.[0] != null)
+            | @tsv
+          '
+      )"
+      if [[ -n "$_result" ]]; then
+        IFS=$'\t' read -r mp4_url episode_date <<< "$_result"
+        break
+      fi
+    done
+  fi
 fi
 
 if [[ -z "$mp4_url" ]]; then

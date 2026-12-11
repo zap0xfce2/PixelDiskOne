@@ -18,40 +18,40 @@ command -v feh     >/dev/null || { echo "feh nicht gefunden"     >&2; exit 1; }
 command -v xdotool >/dev/null || { echo "xdotool nicht gefunden" >&2; exit 1; }
 command -v curl    >/dev/null || { echo "curl nicht gefunden"    >&2; exit 1; }
 command -v jq      >/dev/null || { echo "jq nicht gefunden"      >&2; exit 1; }
+command -v yt-dlp  >/dev/null || { echo "yt-dlp nicht gefunden"  >&2; exit 1; }
+command -v deno    >/dev/null || { echo "deno nicht gefunden"    >&2; exit 1; }
 
 PLAYLIST_ID="$1"
+
+source "$SCRIPT_DIR/Splash.sh"
 
 # Mute-File für Ducking
 MUTE_FILE="$HOME/.mute"
 touch "$MUTE_FILE"
 
-SPLASH_PNG="/home/retro/Bilder/LoadingScreen.png"
 VOLUME="${2:-100}"
 
 INVIDIOUS_BASE_URL="${INVIDIOUS_BASE_URL:-https://inv.nadeko.net}"
 WINDOW_TITLE="YoutubePlayer"
 
-splash_pid=""
+ytdlp_pid=""
+ytdlp_outfile=""
 
 cleanup() {
   rm -f "$MUTE_FILE" 2>/dev/null || true
   stop_splash
+  stop_ytdlp_resolve
 }
 trap cleanup EXIT INT TERM QUIT
 
-start_splash() {
-  if [[ -n "${SPLASH_PNG}" && -f "${SPLASH_PNG}" ]]; then
-    feh --fullscreen --hide-pointer --auto-zoom "${SPLASH_PNG}" >/dev/null 2>&1 &
-    splash_pid=$!
+stop_ytdlp_resolve() {
+  if [[ -n "${ytdlp_pid}" ]] && kill -0 "${ytdlp_pid}" 2>/dev/null; then
+    kill "${ytdlp_pid}" 2>/dev/null || true
+    wait "${ytdlp_pid}" 2>/dev/null || true
   fi
-}
-
-stop_splash() {
-  if [[ -n "${splash_pid}" ]] && kill -0 "${splash_pid}" 2>/dev/null; then
-    kill "${splash_pid}" 2>/dev/null || true
-    wait "${splash_pid}" 2>/dev/null || true
-  fi
-  splash_pid=""
+  ytdlp_pid=""
+  rm -f "${ytdlp_outfile}" 2>/dev/null || true
+  ytdlp_outfile=""
 }
 
 load_playlist_from_invidious() {
@@ -79,7 +79,37 @@ load_playlist_from_invidious() {
   done
 
   # Duplikate entfernen (Reihenfolge beibehalten)
-  mapfile -t URLS < <(printf '%s\n' "${URLS[@]}" | awk '!seen[$0]++')
+  if (( ${#URLS[@]} > 0 )); then
+    mapfile -t URLS < <(printf '%s\n' "${URLS[@]}" | awk '!seen[$0]++')
+  fi
+}
+
+# Fallback wenn Invidious keine Playlist-Videos liefert (z.B. leeres .videos-Array).
+load_playlist_from_ytdlp() {
+  while IFS= read -r id; do
+    URLS+=("https://www.youtube.com/watch?v=${id}")
+  done < <(yt-dlp --flat-playlist --print "%(id)s" "https://www.youtube.com/playlist?list=${PLAYLIST_ID}" 2>/dev/null)
+}
+
+# Kopfstart-Fallback: yt-dlp parallel zur Invidious-Anfrage starten, damit dessen
+# Anlaufzeit (inkl. deno-Start für den JS-Challenge-Solver) bei einem Invidious-Fehlschlag
+# (z.B. HTTP 403 bei adaptiveFormats) nicht erst sequenziell anfällt.
+start_ytdlp_resolve_async() {
+  local id="$1"
+  ytdlp_outfile="$(mktemp)"
+  yt-dlp -f "bestvideo+bestaudio" -g --remote-components ejs:github "https://www.youtube.com/watch?v=${id}" >"${ytdlp_outfile}" 2>/dev/null &
+  ytdlp_pid=$!
+}
+
+# Wartet auf das bereits laufende yt-dlp aus start_ytdlp_resolve_async und setzt
+# video_url/audio_url, oder lässt sie leer wenn yt-dlp ebenfalls scheitert.
+collect_ytdlp_resolve() {
+  wait "${ytdlp_pid}" 2>/dev/null
+  video_url="$(sed -n '1p' "${ytdlp_outfile}")"
+  audio_url="$(sed -n '2p' "${ytdlp_outfile}")"
+  rm -f "${ytdlp_outfile}"
+  ytdlp_pid=""
+  ytdlp_outfile=""
 }
 
 # Splash sofort starten (instant Feedback)
@@ -88,6 +118,11 @@ start_splash
 # Playlist einmal einlesen
 URLS=()
 load_playlist_from_invidious
+
+if (( ${#URLS[@]} == 0 )); then
+  echo "Invidious liefert keine Playlist-Videos -> Fallback auf yt-dlp" >&2
+  load_playlist_from_ytdlp
+fi
 
 if (( ${#URLS[@]} == 0 )); then
   echo "Keine Videos gefunden (Playlist leer / privat / Fehler beim Laden)." >&2
@@ -102,6 +137,10 @@ while true; do
 
   # Video- und Audio-Stream via Invidious adaptiveFormats auflösen
   video_id="${url##*v=}"
+
+  # yt-dlp-Fallback per Kopfstart sofort parallel anstoßen, falls Invidious scheitert
+  start_ytdlp_resolve_async "$video_id"
+
   api_response="$(curl -sf "${INVIDIOUS_BASE_URL}/api/v1/videos/${video_id}?fields=adaptiveFormats&local=true")"
 
   video_url="$(printf '%s' "$api_response" \
@@ -109,6 +148,13 @@ while true; do
 
   audio_url="$(printf '%s' "$api_response" \
     | jq -r '[.adaptiveFormats[] | select(.type | startswith("audio/"))] | sort_by(.bitrate | tonumber) | last | .url // empty')"
+
+  if [[ -n "${video_url}" && -n "${audio_url}" ]]; then
+    stop_ytdlp_resolve
+  else
+    echo "Invidious liefert keine Stream-URLs -> Fallback auf (bereits laufendes) yt-dlp" >&2
+    collect_ytdlp_resolve
+  fi
 
   if [[ -z "${video_url}" || -z "${audio_url}" ]]; then
     echo "Keine Stream-URLs gefunden -> neu shufflen" >&2

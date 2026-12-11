@@ -9,10 +9,10 @@ export PATH="$HOME/PixelDiskOne/.venv/bin:$PATH"
 # für einen sauberen start alle screen sessions beenden
 screen -ls | grep -oP '\d+\.\S+' | xargs -I{} screen -S {} -X quit
 
-# Maus wegschieben
+# Maus an den linken Rand parken
 xdotool mousemove 0 $(xdpyinfo | awk '/dimensions/{print $2}' | cut -d'x' -f2)
 
-# Maus verstecken
+# Aktiviert das die Maus nach 0,5 Sekunden inaktivität verschwindet
 screen -S MouseHider -dm bash -c "unclutter -idle 0.5 -root"
 
 # evtl. vorhandene Mutefile entfernen
@@ -25,7 +25,7 @@ rm -f "$HOME/.mute" 2>/dev/null || true
 screen -S MuteMusicAndSplash -dm bash -c "cd $HOME/PixelDiskOne && ./MuteMusicAndSplash.sh"
 
 # NFC Reader starten
-screen -S PixelDiskOne -dm bash -c "cd $HOME/PixelDiskOne && ./Main.py"
+screen -S PixelDiskOne -dm bash -c "cd $HOME/PixelDiskOne && ./Main.py --pre-script $HOME/PixelDiskOne/SetScreenResolution.sh"
 
 # Screentime starten
 screen -S ScreenTime -dm bash -c "cd $HOME/PixelDiskOne/ScreenTime && ./ScreenTimeTracker.py"

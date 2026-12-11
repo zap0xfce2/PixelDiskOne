@@ -2,7 +2,7 @@
 # See https://pre-commit.com for more information
 repos:
   - repo: https://gitlab.com/vojko.pribudic.foss/pre-commit-update
-    rev: v0.9.0
+    rev: v0.10.0
     hooks:
       - id: pre-commit-update
         stages:
@@ -41,6 +41,6 @@ repos:
 
   # https://black.readthedocs.io/en/stable/integrations/source_version_control.html
   - repo: https://github.com/psf/black-pre-commit-mirror
-    rev: 26.5.1
+    rev: 26.12.0
     hooks:
       - id: black

@@ -4,7 +4,16 @@ Die PixelDiskOne ist eine Spielekonsole welche als Medium 3,5" Disketten nutzt. 
 
 Auf dem Gerät läuft Ubuntu 22.04.5 LTS es wird ein ACR122U als NFC-Reader verwendet. Der NFC-Reader wurde wie unter https://www.jamesridgway.co.uk/install-acr122u-drivers-on-linux-mint-and-kubuntu beschrieben eingerichtet.
 
-Um die Zeit für Kinder zu begrenzen wurde Timekpr-nExT installiert. Eine Anleitung findet sich unter: https://mjasnik.gitlab.io/timekpr-next/#installation
+Um die Zeit für Kinder zu begrenzen wurde eine eigene Lösung names `ScreenTime` integriert. Die Konfigurationsdatei hierfür findet sich in `ScreenTime/screentime.yaml`.
+
+<p align="center">
+  <img src="Pics/IMG_5425.jpg" width="50%">
+</p>
+<p align="center">
+  <img src="Pics/IMG_5427.jpg" width="32%">
+  <img src="Pics/IMG_5447.jpg" width="32%">
+  <img src="Pics/IMG_5682.jpg" width="32%">
+</p>
 
 ## Neues Spiel hinzufügen
 
@@ -27,6 +36,12 @@ Ein Eintrag für ein Steam Spiel sieht dann z.B. so aus:
 
 ```text
 /home/retro/PixelDiskOne/RunProtonGame.sh "/home/retro/Games/Subnautica/Subnautica.exe" "Proton 9.0 (Beta)"
+```
+
+Ein über Steam installiertes Spiel wird über seine App-ID gestartet:
+
+```text
+/home/retro/PixelDiskOne/RunSteamGame.sh 1330890
 ```
 
 Es können auch andere Emulatoren oder Scripte hinzugefügt um diese via Diskette zu starten.
@@ -55,9 +70,21 @@ Dient dazu eine URL auf den Homebutton der Fernbedienung zu legen.
 
 Ein Script um Inhalte von https://mediathekviewweb.de abzuspielen.
 
-### MutMusicAndSplash
+### MuteMusicAndSplash
 
 Läuft im Hintergrund und fadet den Splash oder die Backgroundmusic ein oder aus. Je nachdem ob ein Content läuft oder nicht.
+
+### NfcReaderReset
+
+Resettet den NFC-Reader (ACR122U) per PCI-Unbind/Rebind des USB4-Host-Controllers, falls der Reader hängt. Läuft als systemd-Service (`nfc-reader-reset.service`)Aktivieren via:
+
+```bash
+sudo cp nfc-reader-reset.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable nfc-reader-reset.service
+sudo systemctl start nfc-reader-reset.service   # optional: sofort testen ohne Reboot
+journalctl -u nfc-reader-reset.service -b       # Log/Status seit letztem Boot prüfen
+```
 
 ### PixelDiskOne-Start
 
@@ -66,6 +93,10 @@ Das Startscript für die PixelDiskOne. Von hier aus geht alles los.
 ### RunProtonGame
 
 Dient zum starten von Windows Spielen via Proton.
+
+### RunSteamGame
+
+Startet ein Steam-Spiel über die App-ID.
 
 ### PixelDiskOne-Updater
 
