@@ -6,6 +6,15 @@ Auf dem Gerät läuft Ubuntu 22.04.5 LTS es wird ein ACR122U als NFC-Reader verw
 
 Um die Zeit für Kinder zu begrenzen wurde eine eigene Lösung names `ScreenTime` integriert. Die Konfigurationsdatei hierfür findet sich in `ScreenTime/screentime.yaml`.
 
+<p align="center">
+  <img src="Pics/IMG_5425.jpg" width="50%">
+</p>
+<p align="center">
+  <img src="Pics/IMG_5427.jpg" width="32%">
+  <img src="Pics/IMG_5447.jpg" width="32%">
+  <img src="Pics/IMG_5682.jpg" width="32%">
+</p>
+
 ## Neues Spiel hinzufügen
 
 ### Core ermitteln
