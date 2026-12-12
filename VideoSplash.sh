@@ -9,6 +9,7 @@ VIDEO_PATH="/home/retro/Videos/PixelDiskOne-Splash.mp4"
 # Mute-File (gleiche Quelle wie Mute-bgm-and-splash.sh)
 MUTE_FILE="$HOME/.mute"
 SINK_INPUT_TIMEOUT=10    # Sekunden bis Subshell-Selbst-Timeout
+SPLASH_VOLUME=50         # mpv-Lautstärke in % (0–100)
 
 if [[ ! -f "$VIDEO_PATH" ]]; then
   echo "VIDEO_PATH existiert nicht: $VIDEO_PATH" >&2
@@ -52,7 +53,7 @@ mpv --wid=$(xdotool search --onlyvisible --class xfdesktop) \
     --keep-open=always --no-stop-screensaver \
     --input-default-bindings=no \
     --input-vo-keyboard=no \
-    --volume=95 \
+    --volume="$SPLASH_VOLUME" \
     --title="$APP_NAME" \
     --audio-client-name="$APP_NAME" \
     "$VIDEO_PATH"
