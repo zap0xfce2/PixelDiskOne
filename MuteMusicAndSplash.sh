@@ -5,7 +5,7 @@ set -euo pipefail
 # Konfiguration
 # =========================
 # Prozesse, die das Ducking auslösen (exakte Namen für pgrep -x)
-TARGET_PROCS=("retroarch" "brave-browser" "firefox" "xfce4-terminal" "zelda3", "opendana")
+TARGET_PROCS=("retroarch" "brave-browser" "firefox" "xfce4-terminal" "zelda3" "opendana")
 
 # Optionales Mute-File im Home-Verzeichnis
 MUTE_FILE="$HOME/.mute"
@@ -58,8 +58,8 @@ list_duck_sink_inputs() {
   local names_pattern
   names_pattern=$(printf '|%s' "${DUCK_NAMES[@]}")
   names_pattern="${names_pattern:1}"  # führendes | entfernen
-  pacmd list-sink-inputs | awk -v pattern="$names_pattern" '
-    /index:/ {id=$2}
+  LC_ALL=C pactl list sink-inputs | awk -v pattern="$names_pattern" '
+    /^Sink Input #/ {id=substr($3, 2)}
     /application.name = / {
       gsub(/"/, "", $NF)
       if ($NF ~ "^(" pattern ")$") { if (id!="") print id }
@@ -67,7 +67,7 @@ list_duck_sink_inputs() {
   ' | sort -u
 }
 
-# Merker für bereits geduckte Sink-Inputs (damit wir nicht dauernd pacmd feuern)
+# Merker für bereits geduckte Sink-Inputs (damit wir nicht dauernd pactl feuern)
 declare -A SEEN_DUCK_IDS=()
 
 # setzt Lautstärke nur für NEUE Duck-Streams (IDs, die wir noch nicht gesehen haben)
@@ -77,7 +77,7 @@ set_vol_new_only() {
   while read -r id; do
     [[ -z "$id" ]] && continue
     if [[ -z "${SEEN_DUCK_IDS[$id]+x}" ]]; then
-      pacmd set-sink-input-volume "$id" "$vol" 2>/dev/null || true
+      pactl set-sink-input-volume "$id" "$vol" 2>/dev/null || true
       SEEN_DUCK_IDS[$id]=1
     fi
   done < <(list_duck_sink_inputs)
@@ -93,7 +93,7 @@ set_vol_all() {
   local vol="$1"
   local id
   while read -r id; do
-    [[ -n "$id" ]] && pacmd set-sink-input-volume "$id" "$vol" 2>/dev/null || true
+    [[ -n "$id" ]] && pactl set-sink-input-volume "$id" "$vol" 2>/dev/null || true
   done < <(list_duck_sink_inputs)
 }
 
@@ -127,7 +127,7 @@ fade_all_pct() {
 # prüft ob ein TARGET_PROC als Sink-Input registriert ist
 is_target_sink_input() {
   local binaries
-  binaries=$(pacmd list-sink-inputs 2>/dev/null | awk -F'"' '/application.process.binary/ {print $2}')
+  binaries=$(LC_ALL=C pactl list sink-inputs 2>/dev/null | awk -F'"' '/application.process.binary/ {print $2}')
   [[ -z "$binaries" ]] && return 1
   local p
   for p in "${TARGET_PROCS[@]}"; do
@@ -218,7 +218,7 @@ while true; do
   # Aggressive Fast-Path: neuen Sink-Input sofort blind muten (~5ms statt ~20ms)
   # Prüfung ob Duck-Name erfolgt danach über set_vol_new_only()
   if [[ "$state" -eq 1 && "$event" == DUCK_CHECK:* ]]; then
-    pacmd set-sink-input-volume "${event#DUCK_CHECK:}" "$DUCK_VOL" 2>/dev/null || true
+    pactl set-sink-input-volume "${event#DUCK_CHECK:}" "$DUCK_VOL" 2>/dev/null || true
   fi
 
   if ducking_active; then

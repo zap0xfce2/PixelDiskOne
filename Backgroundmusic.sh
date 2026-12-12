@@ -41,15 +41,15 @@ if [[ -e "$MUTE_FILE" ]]; then
         *"'new' on sink-input"*)
           # Bis zu 3 Versuche – Sink-Input ggf. noch nicht vollständig registriert
           for _ in 1 2 3; do
-            sink_id=$(pacmd list-sink-inputs 2>/dev/null | awk '
-              /index:/                               { id = $2 }
+            sink_id=$(LC_ALL=C pactl list sink-inputs 2>/dev/null | awk '
+              /^Sink Input #/                        { id = substr($3, 2) }
               /application\.name = "'"$APP_NAME"'"/ { print id; exit }
             ')
             [[ -n "$sink_id" ]] && break
             sleep 0.05
           done
           if [[ -n "$sink_id" ]]; then
-            pacmd set-sink-input-volume "$sink_id" 0 2>/dev/null || true
+            pactl set-sink-input-volume "$sink_id" 0 2>/dev/null || true
             kill "$TIMEOUT_PID" 2>/dev/null
             exit 0
           fi
