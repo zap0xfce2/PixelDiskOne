@@ -5,7 +5,7 @@ set -euo pipefail
 # Konfiguration
 # =========================
 # Prozesse, die das Ducking auslösen (exakte Namen für pgrep -x)
-TARGET_PROCS=("retroarch" "brave-browser" "firefox" "xfce4-terminal" "zelda3" "opendana")
+TARGET_PROCS=("retroarch" "brave-browser" "firefox" "xfce4-terminal" "zelda3" "opendana" "3dnewland")
 
 # Optionales Mute-File im Home-Verzeichnis
 MUTE_FILE="$HOME/.mute"
