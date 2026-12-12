@@ -163,10 +163,7 @@ exec 3<>"$FIFO"   # Persistenter FD: verhindert open()-Blockierung auf FIFO
   while true; do
     pactl subscribe 2>/dev/null | while IFS= read -r line; do
       case "$line" in
-        *"'new' on sink-input"*)
-          idx="${line##*#}"
-          echo "DUCK_CHECK:$idx" > "$FIFO" ;;
-        *"'remove' on sink-input"*)
+        *"'new' on sink-input"* | *"'remove' on sink-input"*)
           echo "DUCK_CHECK" > "$FIFO" ;;
       esac
     done
@@ -214,12 +211,6 @@ while true; do
   fi
   event=""
   read -t "$timeout" event <&3 2>/dev/null || true
-
-  # Aggressive Fast-Path: neuen Sink-Input sofort blind muten (~5ms statt ~20ms)
-  # Prüfung ob Duck-Name erfolgt danach über set_vol_new_only()
-  if [[ "$state" -eq 1 && "$event" == DUCK_CHECK:* ]]; then
-    pactl set-sink-input-volume "${event#DUCK_CHECK:}" "$DUCK_VOL" 2>/dev/null || true
-  fi
 
   if ducking_active; then
     if [[ "$state" -eq 0 ]]; then
