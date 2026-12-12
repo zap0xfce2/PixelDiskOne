@@ -9,7 +9,7 @@ VIDEO_PATH="/home/retro/Videos/PixelDiskOne-Splash.mp4"
 # Mute-File (gleiche Quelle wie Mute-bgm-and-splash.sh)
 MUTE_FILE="$HOME/.mute"
 SINK_INPUT_TIMEOUT=10    # Sekunden bis Subshell-Selbst-Timeout
-SPLASH_VOLUME=50         # mpv-Lautstärke in % (0–100)
+SPLASH_VOLUME=65         # mpv-Lautstärke in % (0–100)
 
 if [[ ! -f "$VIDEO_PATH" ]]; then
   echo "VIDEO_PATH existiert nicht: $VIDEO_PATH" >&2
