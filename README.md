@@ -74,6 +74,14 @@ Ein Script um Inhalte von https://mediathekviewweb.de abzuspielen.
 
 Läuft im Hintergrund und fadet den Splash oder die Backgroundmusic ein oder aus. Je nachdem ob ein Content läuft oder nicht.
 
+Damit gestartete Inhalte (z.B. mpv) nicht die vom Ducking auf 0 gesetzte Lautstärke erben, darf WirePlumber gespeicherte Stream-Lautstärken nicht wiederherstellen (es merkt sie pro `media.role`, nicht pro Anwendung). Einrichten via (WirePlumber 0.4.x):
+
+```bash
+mkdir -p ~/.config/wireplumber/main.lua.d
+cp wireplumber/51-disable-stream-restore.lua ~/.config/wireplumber/main.lua.d/
+systemctl --user restart wireplumber
+```
+
 ### NfcReaderReset
 
 Resettet den NFC-Reader (ACR122U) per PCI-Unbind/Rebind des USB4-Host-Controllers, falls der Reader hängt. Läuft als systemd-Service (`nfc-reader-reset.service`)Aktivieren via:
