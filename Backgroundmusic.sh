@@ -11,6 +11,7 @@ PLAYLIST_FILE="/tmp/backgroundmusic.m3u"
 # Mute-File (gleiche Quelle wie Mute-bgm-and-splash.sh)
 MUTE_FILE="$HOME/.mute"
 SINK_INPUT_TIMEOUT=10    # Sekunden bis Subshell-Selbst-Timeout
+MUSIC_VOLUME=50          # mpv-Lautstärke in % (0–100)
 
 if [[ ! -d "$MUSIC_DIR" ]]; then
   echo "MUSIC_DIR existiert nicht: $MUSIC_DIR" >&2
@@ -60,7 +61,7 @@ if [[ -e "$MUTE_FILE" ]]; then
 fi
 
 exec mpv \
-  --volume=65 \
+  --volume="$MUSIC_VOLUME" \
   --no-video \
   --audio-client-name="$APP_NAME" \
   --title="$TITLE_NAME" \
