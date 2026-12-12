@@ -157,7 +157,7 @@ rm -f "$FIFO"
 mkfifo "$FIFO"
 exec 3<>"$FIFO"   # Persistenter FD: verhindert open()-Blockierung auf FIFO
 
-# Watcher 1: PulseAudio Sink-Input Events
+# Watcher 1: Sink-Input Events (PipeWire via pipewire-pulse)
 #   Erkennt wenn ein Programm einen Audio-Stream öffnet oder schließt
 (
   while true; do
@@ -170,7 +170,7 @@ exec 3<>"$FIFO"   # Persistenter FD: verhindert open()-Blockierung auf FIFO
           echo "DUCK_CHECK" > "$FIFO" ;;
       esac
     done
-    # pactl subscribe hat sich beendet (PulseAudio Neustart?) → kurz warten, erneut versuchen
+    # pactl subscribe hat sich beendet (Audio-Server-Neustart?) → kurz warten, erneut versuchen
     sleep 2
   done
 ) &
