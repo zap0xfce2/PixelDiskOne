@@ -15,6 +15,18 @@ Um die Zeit für Kinder zu begrenzen wurde eine eigene Lösung names `ScreenTime
   <img src="Pics/IMG_5682.jpg" width="32%">
 </p>
 
+## Einrichtung
+
+Die Python-Abhängigkeiten liegen in einem `.venv` im Projektverzeichnis, `VenvBootstrap.py` wechselt beim Start automatisch hinein. Nach einem Ubuntu-Upgrade mit neuer Python-Version muss das `.venv` neu angelegt werden.
+
+```bash
+sudo apt install python3-venv python3-tk libnotify-bin
+cd ~/PixelDiskOne
+rm -rf .venv
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
 ## Neues Spiel hinzufügen
 
 ### Core ermitteln
@@ -45,6 +57,8 @@ Ein über Steam installiertes Spiel wird über seine App-ID gestartet:
 ```
 
 Es können auch andere Emulatoren oder Scripte hinzugefügt um diese via Diskette zu starten.
+
+Achtung: Optionen wie `--unseen` brauchen zwei Bindestriche. Eine Autokorrektur macht daraus gern einen Gedankenstrich (`—`), dann bricht das Script mit `Unbekannter Parameter` ab.
 
 ### NFC-Tag erstellen
 
@@ -84,7 +98,7 @@ systemctl --user restart wireplumber
 
 ### NfcReaderReset
 
-Resettet den NFC-Reader (ACR122U) per PCI-Unbind/Rebind des USB4-Host-Controllers, falls der Reader hängt. Läuft als systemd-Service (`nfc-reader-reset.service`)Aktivieren via:
+Resettet den NFC-Reader (ACR122U) per PCI-Unbind/Rebind des USB4-Host-Controllers, falls der Reader hängt. Läuft als systemd-Service (`nfc-reader-reset.service`). Aktivieren via:
 
 ```bash
 sudo cp nfc-reader-reset.service /etc/systemd/system/
