@@ -18,7 +18,7 @@ EPISODE_NUMBER=""         # Optionaler 1-basierter Index
 SEASONS=""                # Kommagetrennte Staffelnummern für -s
 UNSEEN=false              # Erste ungesehene/angefangene Episode abspielen
 DEBUG=false               # Debug-Ausgaben aktivieren
-VOLUME=75                 # mpv-Lautstärke in %, per -v überschreibbar
+VOLUME=85                 # mpv-Lautstärke in %, per -v überschreibbar
 WINDOW_TITLE="EmbyPlayer" # Fenstertitel
 MUTE_FILE="$HOME/.mute"   # Mutefile-Location
 
