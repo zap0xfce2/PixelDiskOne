@@ -29,7 +29,7 @@ source "$SCRIPT_DIR/Splash.sh"
 MUTE_FILE="$HOME/.mute"
 touch "$MUTE_FILE"
 
-VOLUME="${2:-75}"        # mpv-Lautstärke in %, 2. Argument überschreibt
+VOLUME="${2:-85}"        # mpv-Lautstärke in %, 2. Argument überschreibt
 
 INVIDIOUS_BASE_URL="${INVIDIOUS_BASE_URL:-https://inv.nadeko.net}"
 WINDOW_TITLE="YoutubePlayer"

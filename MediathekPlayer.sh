@@ -20,7 +20,7 @@ MAX_RANDOM_RETRIES=10
 
 TOPIC_QUERY="$1"
 CHANNEL_QUERY="${2:-KiKA}"
-VOLUME=75                 # mpv-Lautstärke in %, per Zahl-Argument überschreibbar
+VOLUME=85                 # mpv-Lautstärke in %, per Zahl-Argument überschreibbar
 RANDOM_MODE=0
 
 for arg in "${@:3}"; do
