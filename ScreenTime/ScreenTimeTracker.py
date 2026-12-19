@@ -653,13 +653,30 @@ def handle_cooldown(config: Config, state: State) -> bool:
     return True
 
 
-def _calculate_elapsed(state: State) -> float:
-    """Berechnet die vergangene Zeit seit dem letzten Poll (gecappt)."""
+def _seconds_since_last_poll(state: State) -> float:
+    """Ungecappte Zeit seit dem letzten Poll, schließt ausgeschalteten Rechner ein."""
     if state.last_poll_at is None:
         return 0.0
     now = datetime.now(timezone.utc)
-    raw_elapsed = (now - state.last_poll_at).total_seconds()
-    return min(raw_elapsed, POLL_INTERVAL * MAX_ELAPSED_FACTOR)
+    return max(0.0, (now - state.last_poll_at).total_seconds())
+
+
+def _calculate_elapsed(state: State) -> float:
+    """Berechnet die vergangene Zeit seit dem letzten Poll (gecappt)."""
+    return min(_seconds_since_last_poll(state), POLL_INTERVAL * MAX_ELAPSED_FACTOR)
+
+
+def _refill_after_pause(config: Config, state: State, pause_seconds: float) -> None:
+    """Gibt Pausenzeit 1:1 als Nutzungszeit zurück, höchstens bis zum vollen Limit.
+
+    Warnschwellen, die durch das Auffüllen wieder unterschritten sind, werden
+    scharf geschaltet, damit sie beim nächsten Verbrauch erneut auslösen.
+    """
+    state.used_seconds = max(0.0, state.used_seconds - pause_seconds)
+    remaining_percent = (1.0 - state.used_seconds / config.limit_seconds) * 100.0
+    state.notifications_sent = [
+        t for t in state.notifications_sent if remaining_percent <= t
+    ]
 
 
 def _handle_hard_app_at_limit(app_pids: set[int]) -> None:
@@ -785,9 +802,10 @@ def poll(config: Config, state: State) -> State:
     now_local = datetime.now(timezone.utc)
     unlimited = _is_unlimited(config, now_local)
 
-    elapsed = _calculate_elapsed(state)
-    if not unlimited and any_tracked_running:
-        state.used_seconds += elapsed
+    if not any_tracked_running:
+        _refill_after_pause(config, state, _seconds_since_last_poll(state))
+    elif not unlimited:
+        state.used_seconds += _calculate_elapsed(state)
 
     remaining_percent = (1.0 - state.used_seconds / config.limit_seconds) * 100.0
     if not unlimited and state.used_seconds < config.limit_seconds:
