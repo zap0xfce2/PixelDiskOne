@@ -41,7 +41,7 @@ Erstelle nun einen Datenbankeintrag in die SQLite Datei `NFC-Tags.db`.
 Ein Beispieleintrag für das NES sieht so aus:
 
 ```text
-retroarch -L "mesen_libretro.so" "/home/retro/Roms/nes/Super Mario Bros. + Tetris + Nintendo World Cup (E) [!].nes""
+retroarch -L "mesen_libretro.so" "/home/retro/Roms/nes/Super Mario Bros. + Tetris + Nintendo World Cup (E) [!].nes"
 ```
 
 Ein Eintrag für ein Steam Spiel sieht dann z.B. so aus:
@@ -57,6 +57,8 @@ Ein über Steam installiertes Spiel wird über seine App-ID gestartet:
 ```
 
 Es können auch andere Emulatoren oder Scripte hinzugefügt um diese via Diskette zu starten.
+
+Über die Spalte `limit_mode` legst du fest, wie `ScreenTime` die Diskette begrenzt: `hard` für Spiele, die beim Limit sofort enden sollen, `soft` für Videos, die zu Ende laufen dürfen, `disabled` für Inhalte ohne Zeitbegrenzung. Leer lassen bedeutet den Standard aus `ScreenTime/screentime.yaml`.
 
 Achtung: Optionen wie `--unseen` brauchen zwei Bindestriche. Eine Autokorrektur macht daraus gern einen Gedankenstrich (`—`), dann bricht das Script mit `Unbekannter Parameter` ab.
 
