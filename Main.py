@@ -17,6 +17,7 @@ import shlex
 import Notification
 import ScreenTimeChecker  # type: ignore
 import signal
+import threading
 import nfc  # type: ignore
 import time
 
@@ -24,6 +25,7 @@ BACKEND = "usb:072f:2200"
 NFC_VENDOR_ID = 0x072F
 NFC_PRODUCT_ID = 0x2200
 _USB_RE_ENUM_WAIT_SECS = 1.5
+MUTE_FILE = Path.home() / ".mute"  # Signal für MuteMusicAndSplash.sh
 
 _arg_parser = argparse.ArgumentParser()
 _arg_parser.add_argument(
@@ -52,6 +54,21 @@ def reset_nfc_device() -> None:
         Console.info("NFC-Reader erfolgreich zurückgesetzt.")
     except Exception as e:
         Console.info(f"USB-Reset nicht möglich (wird ignoriert): {e}")
+
+
+def _unmute_when_finished(proc: subprocess.Popen) -> None:
+    """Gibt die Hintergrundmusik frei, sobald der gestartete Prozess endet."""
+    proc.wait()
+    # Ein inzwischen neu gestarteter Prozess braucht das Mute-File weiterhin
+    if _current_proc not in (None, proc):
+        return
+    MUTE_FILE.unlink(missing_ok=True)
+
+
+def _mute_while_running(proc: subprocess.Popen) -> None:
+    """Hält die Hintergrundmusik stumm, solange der Prozess läuft."""
+    MUTE_FILE.touch()
+    threading.Thread(target=_unmute_when_finished, args=(proc,), daemon=True).start()
 
 
 def start_process(tag):
@@ -84,6 +101,7 @@ def start_process(tag):
                 _current_proc = subprocess.Popen(
                     shlex.split(command), preexec_fn=os.setsid
                 )
+                _mute_while_running(_current_proc)
                 Console.info(
                     f"Gestartet: PID={_current_proc.pid}, PGID={os.getpgid(_current_proc.pid)}"
                 )

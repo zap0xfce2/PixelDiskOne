@@ -6,7 +6,6 @@ APPID="$1"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/Splash.sh"
 
-MUTE_FILE="$HOME/.mute"
 STARTUP_TIMEOUT_SECS=120
 # Steam startet jedes Spiel als "reaper SteamLaunch AppId=<APPID> -- …"; Wortgrenze verhindert Präfix-Treffer
 GAME_PATTERN="AppId=${APPID}( |$)"
@@ -27,7 +26,6 @@ descendant_pids() {
 # Ganzen Baum vorab sammeln: das Spiel läuft unter pressure-vessel in eigener Prozessgruppe ohne AppId in der cmdline
 cleanup() {
   local pids
-  rm -f "$MUTE_FILE" 2>/dev/null || true
   stop_splash
   mapfile -t pids < <(descendant_pids $(pgrep -f "$GAME_PATTERN"))
   (( ${#pids[@]} )) && kill -TERM "${pids[@]}" 2>/dev/null || true
@@ -61,7 +59,6 @@ interruptible_sleep() {
 trap 'exit 143' TERM INT QUIT
 trap cleanup EXIT
 
-touch "$MUTE_FILE"
 # Ladesplash bleibt stehen, bis das Spielfenster erscheint (Steam-Kaltstart dauert)
 start_splash
 
