@@ -16,6 +16,7 @@ import Database
 import shlex
 import Notification
 import ScreenTimeChecker  # type: ignore
+import ScreenTimeTracker  # type: ignore
 import signal
 import threading
 import nfc  # type: ignore
@@ -57,26 +58,32 @@ def reset_nfc_device() -> None:
 
 
 def _unmute_when_finished(proc: subprocess.Popen) -> None:
-    """Gibt die Hintergrundmusik frei, sobald der gestartete Prozess endet."""
+    """Gibt Musik und ScreenTime frei, sobald der gestartete Prozess endet."""
     proc.wait()
-    # Ein inzwischen neu gestarteter Prozess braucht das Mute-File weiterhin
+    # Ein inzwischen neu gestarteter Prozess braucht beide Dateien weiterhin
     if _current_proc not in (None, proc):
         return
     MUTE_FILE.unlink(missing_ok=True)
+    ScreenTimeTracker.CURRENT_PROGRAM_PATH.unlink(missing_ok=True)
 
 
-def _mute_while_running(proc: subprocess.Popen) -> None:
-    """Hält die Hintergrundmusik stumm, solange der Prozess läuft."""
+def _mute_while_running(
+    proc: subprocess.Popen, limit_mode: ScreenTimeTracker.LimitMode
+) -> None:
+    """Hält die Musik stumm und meldet das Programm an ScreenTime, solange es läuft."""
     MUTE_FILE.touch()
+    if limit_mode != ScreenTimeTracker.LimitMode.DISABLED:
+        program = ScreenTimeTracker.CurrentProgram(os.getpgid(proc.pid), limit_mode)
+        ScreenTimeTracker.write_current_program(
+            ScreenTimeTracker.CURRENT_PROGRAM_PATH, program
+        )
     threading.Thread(target=_unmute_when_finished, args=(proc,), daemon=True).start()
 
 
-def start_process(tag):
-    global _current_proc
-    # Tag-Info auslesen
+def _read_tag_value(tag) -> str | None:
+    """Liest die Disketten-ID (erste Zahl im NDEF-Text-Record)."""
     tag_uid = getattr(tag, "identifier", b"").hex()
     tag_value = None
-
     if getattr(tag, "ndef", None):
         for rec in tag.ndef.records:
             if hasattr(rec, "text"):
@@ -84,32 +91,42 @@ def start_process(tag):
                 m = re.search(r"\d+", text)
                 tag_value = m.group(0) if m else text
                 break
-
     Console.info(f"Diskette erkannt → UID: {tag_uid}, Wert: {tag_value}")
+    return tag_value
 
-    if _current_proc is None:
-        command = Database.read(tag_value)
-        if command:
-            if _args.pre_script:
-                try:
-                    Console.info(f"Führe Pre-Script aus: {_args.pre_script}")
-                    subprocess.run(shlex.split(_args.pre_script), check=False)
-                except Exception as e:
-                    Console.error(f"Pre-Script fehlgeschlagen: {e}")
-            try:
-                Console.info(f"Starte: {command}")
-                _current_proc = subprocess.Popen(
-                    shlex.split(command), preexec_fn=os.setsid
-                )
-                _mute_while_running(_current_proc)
-                Console.info(
-                    f"Gestartet: PID={_current_proc.pid}, PGID={os.getpgid(_current_proc.pid)}"
-                )
-            except Exception as e:
-                Console.error(f"Fehler beim Starten: {e}")
-                Notification.send("Fehler beim Starten", f"{e}", "dialog-error")
-    else:
-        pass
+
+def _limit_mode_for(db_value: str | None) -> ScreenTimeTracker.LimitMode:
+    """Effektiver limit_mode: DB-Wert, sonst Default aus screentime.yaml."""
+    config = ScreenTimeTracker.load_config(ScreenTimeTracker.CONFIG_PATH)
+    try:
+        return ScreenTimeTracker.resolve_limit_mode(db_value, config.default_limit_mode)
+    except ValueError:
+        Console.error(
+            f"Unbekannter limit_mode '{db_value}' – nutze {config.default_limit_mode.value}"
+        )
+        return config.default_limit_mode
+
+
+def start_process(command: str, limit_mode: ScreenTimeTracker.LimitMode) -> None:
+    global _current_proc
+    if _current_proc is not None:
+        return
+    if _args.pre_script:
+        try:
+            Console.info(f"Führe Pre-Script aus: {_args.pre_script}")
+            subprocess.run(shlex.split(_args.pre_script), check=False)
+        except Exception as e:
+            Console.error(f"Pre-Script fehlgeschlagen: {e}")
+    try:
+        Console.info(f"Starte ({limit_mode.value}): {command}")
+        _current_proc = subprocess.Popen(shlex.split(command), preexec_fn=os.setsid)
+        _mute_while_running(_current_proc, limit_mode)
+        Console.info(
+            f"Gestartet: PID={_current_proc.pid}, PGID={os.getpgid(_current_proc.pid)}"
+        )
+    except Exception as e:
+        Console.error(f"Fehler beim Starten: {e}")
+        Notification.send("Fehler beim Starten", f"{e}", "dialog-error")
 
 
 def stop_process():
@@ -159,10 +176,18 @@ def on_connect(tag):
     if _tag_present:
         return True
     _tag_present = True
-    if ScreenTimeChecker.is_blocked():
+    entry = Database.read(_read_tag_value(tag))
+    # Ohne Befehl nichts tun, auch kein Pre-Script (ändert sonst die Auflösung)
+    if entry is None or not entry[0]:
+        return True
+    command, db_limit_mode = entry
+    limit_mode = _limit_mode_for(db_limit_mode)
+    # disabled-Disketten (z.B. Emby für Erwachsene) starten auch im Cooldown
+    disabled = limit_mode == ScreenTimeTracker.LimitMode.DISABLED
+    if not disabled and ScreenTimeChecker.is_blocked():
         ScreenTimeChecker.show_nag()
         return True
-    start_process(tag)
+    start_process(command, limit_mode)
     return True
 
 

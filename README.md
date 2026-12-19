@@ -4,7 +4,7 @@ Die PixelDiskOne ist eine Spielekonsole welche als Medium 3,5" Disketten nutzt. 
 
 Auf dem Gerät läuft Ubuntu 24.04.5 LTS es wird ein ACR122U als NFC-Reader verwendet. Der NFC-Reader wurde wie unter https://www.jamesridgway.co.uk/install-acr122u-drivers-on-linux-mint-and-kubuntu beschrieben eingerichtet.
 
-Um die Zeit für Kinder zu begrenzen wurde eine eigene Lösung names `ScreenTime` integriert. Die Konfigurationsdatei hierfür findet sich in `ScreenTime/screentime.yaml`.
+Um die Zeit für Kinder zu begrenzen wurde eine eigene Lösung names `ScreenTime` integriert. Die Konfigurationsdatei hierfür findet sich in `ScreenTime/screentime.yaml`. Pro Diskette legt die Spalte `limit_mode` in `NFC-Tags.db` fest, wie das Limit greift: `hard` beendet das Programm sofort, `soft` lässt es zu Ende laufen, `disabled` nimmt die Diskette ganz von der Zeitbegrenzung aus (z.B. für Erwachsene). Leer bedeutet `default_limit_mode` aus der YAML, sonst `soft`.
 
 <p align="center">
   <img src="Pics/IMG_5425.jpg" width="50%">
