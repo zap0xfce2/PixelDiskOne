@@ -42,6 +42,8 @@ SCRIPT_DIR = Path(__file__).parent.resolve()
 CONFIG_PATH = SCRIPT_DIR / "screentime.yaml"
 STATE_PATH = SCRIPT_DIR / "screentime-state.json"
 NAG_SCREEN_SCRIPT = SCRIPT_DIR / "NagScreen.py"
+# Von Main.py geschrieben: welches Disketten-Programm gerade läuft
+CURRENT_PROGRAM_PATH = Path.home() / ".screentime-current.json"
 
 NOTIFY_SEND_CMD = "notify-send"
 PROC_DIR = Path("/proc")
@@ -83,6 +85,19 @@ class AppConfig:
     name: str
     limit_mode: LimitMode
     title_blacklist: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class CurrentProgram:
+    """Von Main.py gestartetes Disketten-Programm.
+
+    Attributes:
+        pgid: Prozessgruppe des Programms (Main.py startet mit setsid).
+        limit_mode: Effektiver Modus der Diskette.
+    """
+
+    pgid: int
+    limit_mode: LimitMode
 
 
 @dataclass
@@ -287,14 +302,63 @@ def save_state(state: State, path: Path) -> None:
         state: Aktueller Daemon-Zustand.
         path: Zielpfad der State-Datei.
     """
+    _write_json_atomic(path, _build_state_dict(state))
+
+
+def _write_json_atomic(path: Path, data: dict[str, object]) -> None:
+    """Schreibt JSON per tempfile + os.replace(), damit Leser nie halbe Dateien sehen."""
     fd, tmp_path = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as f:
-            json.dump(_build_state_dict(state), f, indent=2)
+            json.dump(data, f, indent=2)
         os.replace(tmp_path, path)
     except OSError:
         os.unlink(tmp_path)
         raise
+
+
+def write_current_program(path: Path, program: CurrentProgram) -> None:
+    """Meldet das laufende Disketten-Programm an den Daemon."""
+    _write_json_atomic(
+        path, {"pgid": program.pgid, "limit_mode": program.limit_mode.value}
+    )
+
+
+def read_current_program(path: Path) -> CurrentProgram | None:
+    """Liest die Statusdatei; fehlend oder ungültig bedeutet: kein Programm."""
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    pgid = raw.get("pgid")
+    # bool ist eine int-Unterklasse und daher explizit auszuschließen
+    if not isinstance(pgid, int) or isinstance(pgid, bool):
+        return None
+    try:
+        return CurrentProgram(pgid=pgid, limit_mode=LimitMode(raw.get("limit_mode")))
+    except ValueError:
+        return None
+
+
+def is_group_alive(pgid: int) -> bool:
+    """Prüft per Signal 0, ob die Prozessgruppe noch Mitglieder hat."""
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def running_program(path: Path) -> CurrentProgram | None:
+    """Gibt das gemeldete Programm zurück, sofern seine Prozessgruppe noch lebt."""
+    program = read_current_program(path)
+    if program is None or not is_group_alive(program.pgid):
+        return None
+    return program
 
 
 # ---------------------------------------------------------------------------
