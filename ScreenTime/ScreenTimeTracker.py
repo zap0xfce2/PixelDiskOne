@@ -62,6 +62,7 @@ class LimitMode(str, Enum):
 
     HARD = "hard"
     SOFT = "soft"
+    DISABLED = "disabled"  # Diskette wird von ScreenTime komplett ignoriert
 
 
 # ---------------------------------------------------------------------------
@@ -115,8 +116,9 @@ class Config:
     limit_minutes: float
     cooldown_minutes: float
     notify_thresholds_remaining_percent: list[float]
-    apps: list[AppConfig]
+    apps: list[AppConfig] = field(default_factory=list)
     notification_icon: str = "appointment-soon"
+    default_limit_mode: LimitMode = LimitMode.SOFT
     unlimited_windows: list[UnlimitedWindow] = field(default_factory=list)
 
     @property
@@ -182,7 +184,7 @@ def load_config(path: Path) -> Config:
             limit_mode=LimitMode(app["limit_mode"]),
             title_blacklist=app.get("title_blacklist", []),
         )
-        for app in raw["apps"]
+        for app in raw.get("apps", [])
     ]
     raw_icon = raw.get("notification_icon")
     notification_icon = "appointment-soon"
@@ -212,7 +214,20 @@ def load_config(path: Path) -> Config:
         apps=apps,
         notification_icon=notification_icon,
         unlimited_windows=unlimited_windows,
+        default_limit_mode=LimitMode(raw.get("default_limit_mode", "soft")),
     )
+
+
+def resolve_limit_mode(db_value: str | None, default: LimitMode) -> LimitMode:
+    """Wählt den Modus einer Diskette: DB-Wert, sonst Default aus der YAML.
+
+    Raises:
+        ValueError: Wenn der DB-Wert kein gültiger Modus ist.
+    """
+    # Leerer String aus der GUI gilt wie NULL
+    if not db_value:
+        return default
+    return LimitMode(db_value)
 
 
 def _parse_optional_datetime(value: str | None) -> datetime | None:

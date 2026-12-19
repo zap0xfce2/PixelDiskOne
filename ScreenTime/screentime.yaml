@@ -23,14 +23,9 @@ unlimited:
     to: "23:59"
     days: [sa, so] # Wochenende
 
-apps:
-  - name: mpv
-    limit_mode: soft
-    title_blacklist:
-      - PixelDiskOne-Splash
-      - Backgroundmusic
-  - name: retroarch
-    limit_mode: hard
+# Standard-Modus für Disketten ohne eigenen limit_mode in NFC-Tags.db
+# hard = sofort beenden, soft = zu Ende laufen lassen, disabled = nicht zählen
+default_limit_mode: soft
 
 # Benachrichtigung wenn X% der Limit-Zeit VERBLEIBEN
 notify_thresholds_remaining_percent:
