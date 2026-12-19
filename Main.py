@@ -177,7 +177,8 @@ def on_connect(tag):
         return True
     _tag_present = True
     entry = Database.read(_read_tag_value(tag))
-    if entry is None:
+    # Ohne Befehl nichts tun, auch kein Pre-Script (ändert sonst die Auflösung)
+    if entry is None or not entry[0]:
         return True
     command, db_limit_mode = entry
     limit_mode = _limit_mode_for(db_limit_mode)

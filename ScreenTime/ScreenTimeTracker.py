@@ -35,7 +35,8 @@ FAST_POLL_INTERVAL = (
     0.5  # Verkürzt wenn Soft-Limit aktiv (schnelles Erkennen von Neustarts)
 )
 MAX_ELAPSED_FACTOR = 2  # Cap für elapsed-Zeit: max. 2× POLL_INTERVAL
-_SIGKILL_TIMEOUT_SECS = 0.5  # Wartezeit nach SIGTERM bevor SIGKILL nachgeschickt wird
+# Wartezeit nach SIGTERM vor SIGKILL; Wrapper (RunSteamGame.sh) brauchen sie für ihr cleanup()
+_SIGKILL_TIMEOUT_SECS = 3.0
 _SIGKILL_POLL_INTERVAL = 0.1  # Polling-Interval beim Warten auf Prozessende
 MUTE_FILE = Path.home() / ".mute"
 SCRIPT_DIR = Path(__file__).parent.resolve()
@@ -215,7 +216,7 @@ def resolve_limit_mode(db_value: str | None, default: LimitMode) -> LimitMode:
     # Leerer String aus der GUI gilt wie NULL
     if not db_value:
         return default
-    return LimitMode(db_value)
+    return LimitMode(db_value.strip().lower())
 
 
 def _parse_optional_datetime(value: str | None) -> datetime | None:
@@ -308,6 +309,9 @@ def read_current_program(path: Path) -> CurrentProgram | None:
     pgid = raw.get("pgid")
     # bool ist eine int-Unterklasse und daher explizit auszuschließen
     if not isinstance(pgid, int) or isinstance(pgid, bool):
+        return None
+    # killpg(0) träfe die eigene Gruppe, killpg(1) alle Prozesse des Nutzers
+    if pgid <= 1:
         return None
     try:
         return CurrentProgram(pgid=pgid, limit_mode=LimitMode(raw.get("limit_mode")))
