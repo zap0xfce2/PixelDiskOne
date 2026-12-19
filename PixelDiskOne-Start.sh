@@ -15,8 +15,8 @@ xdotool mousemove 0 $(xdpyinfo | awk '/dimensions/{print $2}' | cut -d'x' -f2)
 # Aktiviert das die Maus nach 0,5 Sekunden inaktivität verschwindet
 screen -S MouseHider -dm bash -c "unclutter -idle 0.5 -root"
 
-# evtl. vorhandene Mutefile entfernen
-rm -f "$HOME/.mute" 2>/dev/null || true
+# evtl. vorhandene Mutefile und ScreenTime-Statusdatei entfernen
+rm -f "$HOME/.mute" "$HOME/.screentime-current.json" 2>/dev/null || true
 
 # Updater blockierend ausführen
 (cd "$HOME/PixelDiskOne" && ./PixelDiskOne-Updater.py)
