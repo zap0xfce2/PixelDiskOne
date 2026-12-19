@@ -25,10 +25,6 @@ PLAYLIST_ID="$1"
 
 source "$SCRIPT_DIR/Splash.sh"
 
-# Mute-File für Ducking
-MUTE_FILE="$HOME/.mute"
-touch "$MUTE_FILE"
-
 VOLUME="${2:-85}"        # mpv-Lautstärke in %, 2. Argument überschreibt
 
 INVIDIOUS_BASE_URL="${INVIDIOUS_BASE_URL:-https://inv.nadeko.net}"
@@ -38,7 +34,6 @@ ytdlp_pid=""
 ytdlp_outfile=""
 
 cleanup() {
-  rm -f "$MUTE_FILE" 2>/dev/null || true
   stop_splash
   stop_ytdlp_resolve
 }

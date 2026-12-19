@@ -34,15 +34,9 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/Splash.sh"
 
-# Mute-File für Ducking
-MUTE_FILE="$HOME/.mute"
-touch "$MUTE_FILE"
-
-
 WINDOW_TITLE="MediathekPlayer"
 
 cleanup() {
-  rm -f "$MUTE_FILE" 2>/dev/null || true
   stop_splash
 }
 trap cleanup EXIT INT TERM QUIT

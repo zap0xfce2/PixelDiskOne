@@ -20,7 +20,6 @@ UNSEEN=false              # Erste ungesehene/angefangene Episode abspielen
 DEBUG=false               # Debug-Ausgaben aktivieren
 VOLUME=85                 # mpv-Lautstärke in %, per -v überschreibbar
 WINDOW_TITLE="EmbyPlayer" # Fenstertitel
-MUTE_FILE="$HOME/.mute"   # Mutefile-Location
 
 # Hilfe-Text
 show_help() {
@@ -267,7 +266,6 @@ fi
 # Feuert bei normalem Ende UND bei Script-Kill (Ctrl+C, kill) — nicht bei kill -9
 _emby_mark_watched() {
   trap - EXIT INT TERM QUIT          # Einmalig ausführen (Doppel-Schutz)
-  rm -f "$MUTE_FILE" 2>/dev/null || true
   [[ "$UNSEEN" != true ]] && return  # Nur relevant bei --unseen
 
   local elapsed=$(( $(date +%s) - PLAY_START ))
@@ -287,6 +285,5 @@ _emby_mark_watched() {
 trap '_emby_mark_watched' EXIT INT TERM QUIT
 
 # 5. Abspielen und Laufzeit messen
-touch "$MUTE_FILE"
 PLAY_START=$(date +%s)
 mpv --fs --no-osc --osd-level=0 --keep-open=yes --volume="${VOLUME}" --title="${WINDOW_TITLE}" "$STREAM_URL" 2>/dev/null

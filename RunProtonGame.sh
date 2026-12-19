@@ -24,10 +24,6 @@ export STEAM_COMPAT_DATA_PATH="$STEAM_ROOT/steamapps/compatdata/$APPID"
 EXE_BASENAME="$(basename "$EXE")"       # z.B. Dispatch.exe
 EXE_STEM="${EXE_BASENAME%.*}"           # z.B. Dispatch
 
-# Mute-File für Ducking
-MUTE_FILE="$HOME/.mute"
-touch "$MUTE_FILE"
-
 STARTUP_TIMEOUT_SECS=120
 PROTON_WINDOW_CLASS="steam_proton"
 
@@ -39,8 +35,6 @@ game_window_visible() {
 cleanup() {
   echo "cleanup: beende Proton/Wine für $EXE_BASENAME" >&2
 
-  # Mute-File aufräumen
-  rm -f "$MUTE_FILE" 2>/dev/null || true
   stop_splash
 
   # erst höflich: wineserver zu diesem Prefix beenden
