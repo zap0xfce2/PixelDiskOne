@@ -46,7 +46,6 @@ NAG_SCREEN_SCRIPT = SCRIPT_DIR / "NagScreen.py"
 CURRENT_PROGRAM_PATH = Path.home() / ".screentime-current.json"
 
 NOTIFY_SEND_CMD = "notify-send"
-PROC_DIR = Path("/proc")
 
 _DAY_NAME_TO_WEEKDAY: dict[str, int] = {
     "mo": 0,
@@ -70,21 +69,6 @@ class LimitMode(str, Enum):
 # ---------------------------------------------------------------------------
 # Datenklassen
 # ---------------------------------------------------------------------------
-
-
-@dataclass
-class AppConfig:
-    """Konfiguration einer zu trackenden Anwendung.
-
-    Attributes:
-        name: Prozessname (entspricht /proc/PID/comm).
-        limit_mode: Reaktion beim Limit-Erreichen (hard = sofort killen, soft = Warnung).
-        title_blacklist: Titelbestandteile, die diese App-Instanz vom Tracking ausschließen.
-    """
-
-    name: str
-    limit_mode: LimitMode
-    title_blacklist: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -131,7 +115,6 @@ class Config:
     limit_minutes: float
     cooldown_minutes: float
     notify_thresholds_remaining_percent: list[float]
-    apps: list[AppConfig] = field(default_factory=list)
     notification_icon: str = "appointment-soon"
     default_limit_mode: LimitMode = LimitMode.SOFT
     unlimited_windows: list[UnlimitedWindow] = field(default_factory=list)
@@ -168,7 +151,6 @@ class State:
     used_seconds: float = 0.0
     cooldown_started_at: datetime | None = None
     soft_allowed_pids: list[int] = field(default_factory=list)
-    cooldown_notified_pids: list[int] = field(default_factory=list)
     notifications_sent: list[float] = field(default_factory=list)
     last_poll_at: datetime | None = None
     nag_proc: subprocess.Popen | None = field(default=None, init=False, repr=False)
@@ -193,14 +175,6 @@ def load_config(path: Path) -> Config:
         KeyError: Wenn ein Pflichtfeld fehlt.
     """
     raw = yaml.safe_load(path.read_text())
-    apps = [
-        AppConfig(
-            name=app["name"],
-            limit_mode=LimitMode(app["limit_mode"]),
-            title_blacklist=app.get("title_blacklist", []),
-        )
-        for app in raw.get("apps", [])
-    ]
     raw_icon = raw.get("notification_icon")
     notification_icon = "appointment-soon"
     if raw_icon:
@@ -226,7 +200,6 @@ def load_config(path: Path) -> Config:
         notify_thresholds_remaining_percent=[
             float(t) for t in raw["notify_thresholds_remaining_percent"]
         ],
-        apps=apps,
         notification_icon=notification_icon,
         unlimited_windows=unlimited_windows,
         default_limit_mode=LimitMode(raw.get("default_limit_mode", "soft")),
@@ -362,139 +335,40 @@ def running_program(path: Path) -> CurrentProgram | None:
 
 
 # ---------------------------------------------------------------------------
-# Prozess-Scanning
+# Prozessgruppen-Steuerung
 # ---------------------------------------------------------------------------
 
 
-def get_mpv_title(pid: int) -> str | None:
-    """Liest den --title-Parameter aus der mpv-Kommandozeile.
-
-    Args:
-        pid: PID des mpv-Prozesses.
-
-    Returns:
-        Titelwert oder None, wenn kein --title angegeben wurde.
-    """
-    cmdline_path = PROC_DIR / str(pid) / "cmdline"
+def _signal_group(pgid: int, sig: signal.Signals) -> None:
+    """Sendet ein Signal an die Prozessgruppe; bereits beendete Gruppen sind kein Fehler."""
     try:
-        raw = cmdline_path.read_bytes()
-    except (FileNotFoundError, PermissionError, ProcessLookupError):
-        return None
-
-    args = raw.split(b"\x00")
-    str_args = [a.decode("utf-8", errors="replace") for a in args]
-
-    for i, arg in enumerate(str_args):
-        if arg.startswith("--title="):
-            return arg.split("=", 1)[1]
-        if arg == "--title" and i + 1 < len(str_args):
-            return str_args[i + 1]
-    return None
+        os.killpg(pgid, sig)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        print(f"Keine Berechtigung: Prozessgruppe {pgid} konnte nicht beendet werden.")
 
 
-def _is_title_blacklisted(title: str | None, blacklist: list[str]) -> bool:
-    """Prüft ob ein Titel einen der Blacklist-Einträge enthält (Substring-Match)."""
-    if title is None:
-        return False
-    title_lower = title.lower()
-    return any(entry.lower() in title_lower for entry in blacklist)
-
-
-def _get_comm(pid: int) -> str | None:
-    """Liest den Prozessnamen aus /proc/PID/comm."""
-    comm_path = PROC_DIR / str(pid) / "comm"
-    try:
-        return comm_path.read_text().strip()
-    except (FileNotFoundError, PermissionError, ProcessLookupError):
-        return None
-
-
-def find_app_pids(app: AppConfig) -> set[int]:
-    """Findet alle PIDs einer getrackten Anwendung in /proc.
-
-    Bei mpv: Ignoriert Instanzen, deren --title einen Blacklist-Eintrag enthält.
-
-    Args:
-        app: Konfiguration der gesuchten Anwendung.
-
-    Returns:
-        Menge der gefundenen PIDs.
-    """
-    pids: set[int] = set()
-    for entry in PROC_DIR.iterdir():
-        if not entry.name.isdigit():
-            continue
-        pid = int(entry.name)
-        if _get_comm(pid) != app.name:
-            continue
-        if app.title_blacklist and _is_title_blacklisted(
-            get_mpv_title(pid), app.title_blacklist
-        ):
-            continue
-        pids.add(pid)
-    return pids
-
-
-def is_pid_alive(pid: int) -> bool:
-    """Prüft ob eine PID noch als laufender Prozess existiert.
-
-    Zombie-Prozesse (State: Z) zählen als tot – sie haben bereits geendet
-    und warten nur noch auf das wait() des Parent-Prozesses.
-
-    Args:
-        pid: Zu prüfende Prozess-ID.
-
-    Returns:
-        True wenn der Prozess existiert und kein Zombie ist.
-    """
-    proc_dir = PROC_DIR / str(pid)
-    if not proc_dir.exists():
-        return False
-    try:
-        status = (proc_dir / "status").read_text()
-    except OSError:
-        return False
-    for line in status.splitlines():
-        if line.startswith("State:"):
-            return "Z" not in line
+def _wait_for_group_dead(pgid: int, timeout_secs: float) -> bool:
+    """Wartet bis die Prozessgruppe leer ist; True wenn sie rechtzeitig endet."""
+    deadline = time.monotonic() + timeout_secs
+    while is_group_alive(pgid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(_SIGKILL_POLL_INTERVAL)
     return True
 
 
-def kill_pids(pids: set[int]) -> None:
-    """Sendet SIGTERM an alle angegebenen PIDs.
+def _kill_program_group(pgid: int) -> None:
+    """Beendet das Disketten-Programm synchron: SIGTERM, bei Bedarf SIGKILL.
 
-    Ignoriert Fehler für bereits beendete Prozesse.
-
-    Args:
-        pids: Menge der zu terminierenden PIDs.
+    ~/.mute wird zuerst gelöscht und der Prozess ist bei Rückkehr garantiert tot,
+    damit MuteMusicAndSplash.sh die Musik sofort zum NagScreen freigibt.
     """
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass  # Prozess bereits beendet
-        except PermissionError:
-            print(f"Keine Berechtigung: PID {pid} konnte nicht beendet werden.")
-
-
-def _wait_for_pids_dead(pids: set[int], timeout_secs: float) -> set[int]:
-    """Wartet bis alle PIDs gestorben sind oder der Timeout abläuft.
-
-    Args:
-        pids: Zu überwachende PIDs.
-        timeout_secs: Maximale Wartezeit in Sekunden.
-
-    Returns:
-        Menge der PIDs, die nach Ablauf des Timeouts noch leben.
-    """
-    deadline = time.monotonic() + timeout_secs
-    remaining = set(pids)
-    while time.monotonic() < deadline:
-        remaining = {pid for pid in remaining if is_pid_alive(pid)}
-        if not remaining:
-            break
-        time.sleep(_SIGKILL_POLL_INTERVAL)
-    return remaining
+    MUTE_FILE.unlink(missing_ok=True)
+    _signal_group(pgid, signal.SIGTERM)
+    if not _wait_for_group_dead(pgid, _SIGKILL_TIMEOUT_SECS):
+        _signal_group(pgid, signal.SIGKILL)
 
 
 # ---------------------------------------------------------------------------
@@ -506,8 +380,7 @@ def ensure_nag_visible(state: State) -> None:
     """Stellt sicher, dass der Nag-Screen sichtbar ist.
 
     Startet Nagscreen.py neu, falls der Prozess nicht mehr läuft.
-    poll() statt is_pid_alive() verwenden, damit Zombie-Prozesse (ESC-geschlossen)
-    korrekt erkannt und aufgeräumt werden — /proc/PID existiert für Zombies weiterhin.
+    Popen.poll() erkennt auch per ESC geschlossene (Zombie-)NagScreens als beendet.
 
     Args:
         state: Aktueller Daemon-Zustand (nag_proc wird ggf. aktualisiert).
@@ -625,7 +498,6 @@ def _reset_state(state: State) -> None:
     state.used_seconds = 0.0
     state.cooldown_started_at = None
     state.soft_allowed_pids = []
-    state.cooldown_notified_pids = []
     state.notifications_sent = []
 
 
@@ -635,30 +507,13 @@ def _needs_fast_polling(state: State) -> bool:
 
 
 def _handle_waiting_for_soft_close(config: Config, state: State) -> None:
-    """Wartet auf Schließung aller Soft-Apps, dann startet den Cooldown.
+    """Startet den Cooldown, sobald keine gemerkte Soft-Prozessgruppe mehr lebt.
 
-    Wird aufgerufen wenn das Limit erreicht wurde aber noch Soft-App-PIDs
-    laufen. Neue Startversuche werden sofort beendet.
-
-    Args:
-        config: Daemon-Konfiguration.
-        state: Aktueller Daemon-Zustand.
+    Neue Disketten-Starts sind in dieser Phase schon durch is_blocked() gesperrt.
     """
-    still_alive = [pid for pid in state.soft_allowed_pids if is_pid_alive(pid)]
-
+    still_alive = [pgid for pgid in state.soft_allowed_pids if is_group_alive(pgid)]
     if still_alive:
-        new_pids: set[int] = set()
-        for app in config.apps:
-            new_pids |= find_app_pids(app) - set(state.soft_allowed_pids)
-        if new_pids:
-            state.soft_allowed_pids = still_alive + list(new_pids)
-            send_notification(
-                "Bildschirmzeit abgelaufen – App-Start registriert.",
-                "normal",
-                config.notification_icon,
-            )
-        else:
-            state.soft_allowed_pids = still_alive
+        state.soft_allowed_pids = still_alive
         return
 
     state.soft_allowed_pids = []
@@ -669,7 +524,7 @@ def _handle_waiting_for_soft_close(config: Config, state: State) -> None:
         config.notification_icon,
     )
     print(
-        f"Soft-Apps geschlossen – Cooldown gestartet. ({datetime.now().strftime('%H:%M:%S')})"
+        f"Soft-App geschlossen – Cooldown gestartet. ({datetime.now().strftime('%H:%M:%S')})"
     )
 
 
@@ -718,17 +573,6 @@ def handle_cooldown(config: Config, state: State) -> bool:
         )
         return True
 
-    # Cooldown läuft: neu gestartete Apps einmalig per Notification melden (kein Kill)
-    new_pids: set[int] = set()
-    for app in config.apps:
-        new_pids |= (
-            find_app_pids(app)
-            - set(state.soft_allowed_pids)
-            - set(state.cooldown_notified_pids)
-        )
-    if new_pids:
-        state.cooldown_notified_pids.extend(new_pids)
-
     return True
 
 
@@ -758,86 +602,45 @@ def _refill_after_pause(config: Config, state: State, pause_seconds: float) -> N
     ]
 
 
-def _handle_hard_app_at_limit(app_pids: set[int]) -> None:
-    """Sendet SIGTERM an alle PIDs einer Hard-App und löscht das Mute-File."""
-    if not app_pids:
-        return
-    if MUTE_FILE.exists():
-        try:
-            MUTE_FILE.unlink()
-        except OSError:
-            pass
-    kill_pids(app_pids)
-
-
-def _sigkill_survivors(pids: set[int]) -> None:
-    """Wartet auf Prozessende und schickt SIGKILL an PIDs die SIGTERM ignorieren."""
-    surviving = _wait_for_pids_dead(pids, _SIGKILL_TIMEOUT_SECS)
-    for pid in surviving:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        except PermissionError:
-            print(
-                f"Keine Berechtigung: PID {pid} konnte nicht mit SIGKILL beendet werden."
-            )
-
-
-def _handle_soft_app_at_limit(app_pids: set[int], state: State) -> None:
-    """Merkt aktuelle Soft-App-PIDs als erlaubt (dürfen weiterlaufen)."""
-    new_pids = app_pids - set(state.soft_allowed_pids)
-    if new_pids:
-        state.soft_allowed_pids.extend(new_pids)
+def _start_cooldown(config: Config, state: State, show_nag: bool) -> None:
+    """Startet den Cooldown sofort, optional mit NagScreen."""
+    state.cooldown_started_at = datetime.now(timezone.utc)
+    if show_nag:
+        ensure_nag_visible(state)
+    send_notification(
+        f"Cooldown gestartet – noch {_format_remaining_time(config.cooldown_seconds)} verbleibend.",
+        "normal",
+        config.notification_icon,
+    )
+    print(
+        f"Limit erreicht – Cooldown gestartet. ({datetime.now().strftime('%H:%M:%S')})"
+    )
 
 
 def handle_limit_action(
-    config: Config, state: State, app_pids: dict[str, set[int]]
+    config: Config, state: State, program: CurrentProgram | None
 ) -> None:
-    """Führt die Limit-Aktion aus wenn used_seconds >= limit_seconds.
+    """Führt die Limit-Aktion für das laufende Disketten-Programm aus.
 
     Args:
         config: Daemon-Konfiguration.
         state: Aktueller Daemon-Zustand.
-        app_pids: Mapping von App-Name → aktuell laufende PIDs.
+        program: Gezähltes laufendes Programm oder None.
     """
-    now = datetime.now(timezone.utc)
-    any_hard_app_killed = False
-    all_hard_pids: set[int] = set()
+    if program is not None and program.limit_mode == LimitMode.SOFT:
+        if program.pgid not in state.soft_allowed_pids:
+            state.soft_allowed_pids.append(program.pgid)
+        print(
+            f"Limit erreicht – Warte auf Schließung der Soft-App. ({datetime.now().strftime('%H:%M:%S')})"
+        )
+        return
 
-    for app in config.apps:
-        pids = app_pids.get(app.name, set())
-        if app.limit_mode == LimitMode.HARD:
-            if pids:
-                any_hard_app_killed = True
-                all_hard_pids |= pids
-            _handle_hard_app_at_limit(pids)
-        else:
-            _handle_soft_app_at_limit(pids, state)
+    if program is not None and program.limit_mode == LimitMode.HARD:
+        _kill_program_group(program.pgid)
+        _start_cooldown(config, state, show_nag=True)
+        return
 
-    # Synchroner SIGKILL-Fallback vor NagScreen: Prozess muss tot sein damit
-    # MuteMusicAndSplash.sh das Ducking aufhebt und Musik im NagScreen spielt.
-    if any_hard_app_killed:
-        _sigkill_survivors(frozenset(all_hard_pids))
-
-    if state.cooldown_started_at is None:
-        if state.soft_allowed_pids:
-            # Soft-Apps laufen noch – Cooldown beginnt erst nach ihrer Schließung
-            print(
-                f"Limit erreicht – Warte auf Schließung der Soft-Apps. ({datetime.now().strftime('%H:%M:%S')})"
-            )
-        else:
-            state.cooldown_started_at = now
-            if any_hard_app_killed:
-                ensure_nag_visible(state)
-            send_notification(
-                f"Cooldown gestartet – noch {_format_remaining_time(config.cooldown_seconds)} verbleibend.",
-                "normal",
-                config.notification_icon,
-            )
-            print(
-                f"Limit erreicht – Cooldown gestartet. ({datetime.now().strftime('%H:%M:%S')})"
-            )
+    _start_cooldown(config, state, show_nag=False)
 
 
 def _is_unlimited(config: Config, now: datetime) -> bool:
@@ -859,12 +662,23 @@ def _is_unlimited(config: Config, now: datetime) -> bool:
     )
 
 
-def poll(config: Config, state: State) -> State:
+def _counted_program(current_path: Path) -> CurrentProgram | None:
+    """Laufendes Programm, das auf das Limit angerechnet wird (disabled zählt nie)."""
+    program = running_program(current_path)
+    if program is None or program.limit_mode == LimitMode.DISABLED:
+        return None
+    return program
+
+
+def poll(
+    config: Config, state: State, current_path: Path = CURRENT_PROGRAM_PATH
+) -> State:
     """Führt einen einzelnen Poll-Durchlauf durch.
 
     Args:
         config: Daemon-Konfiguration.
         state: Zustand vor diesem Durchlauf.
+        current_path: Statusdatei, über die Main.py das laufende Programm meldet.
 
     Returns:
         Aktualisierter Zustand nach diesem Durchlauf.
@@ -873,15 +687,10 @@ def poll(config: Config, state: State) -> State:
         state.last_poll_at = datetime.now(timezone.utc)
         return state
 
-    app_pids: dict[str, set[int]] = {
-        app.name: find_app_pids(app) for app in config.apps
-    }
-    any_tracked_running = any(pids for pids in app_pids.values())
+    program = _counted_program(current_path)
+    unlimited = _is_unlimited(config, datetime.now(timezone.utc))
 
-    now_local = datetime.now(timezone.utc)
-    unlimited = _is_unlimited(config, now_local)
-
-    if not any_tracked_running:
+    if program is None:
         _refill_after_pause(config, state, _seconds_since_last_poll(state))
     elif not unlimited:
         state.used_seconds += _calculate_elapsed(state)
@@ -891,7 +700,7 @@ def poll(config: Config, state: State) -> State:
         check_notifications(config, state, remaining_percent)
 
     if not unlimited and state.used_seconds >= config.limit_seconds:
-        handle_limit_action(config, state, app_pids)
+        handle_limit_action(config, state, program)
 
     state.last_poll_at = datetime.now(timezone.utc)
     return state
