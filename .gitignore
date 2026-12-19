@@ -11,5 +11,5 @@ Plan.md
 .claude
 .serena
 .pytest_cache
-screentime/screentime-state.json
+ScreenTime/screentime-state.json
 .venv/
