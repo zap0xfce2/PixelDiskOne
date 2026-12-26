@@ -136,6 +136,8 @@ RetroArch wird automatisch erkannt, die Pads sind dann unabhängig vom USB-Port 
 /home/retro/PixelDiskOne/WithPad.sh snes retroarch -L "snes9x2010_libretro.so" "/home/retro/Roms/snes/Super Mario Kart (U) [!].smc.zip"
 ```
 
+Reagieren die Pads nur bei einem bestimmten Core nicht, steht in dessen Override (`~/.config/retroarch/config/<Core>/<Core>.cfg`) meist eine alte Pad-Nummer. Sie hat Vorrang vor `retroarch-pads.cfg`, die Zeilen `input_playerN_joypad_index` dort löschen.
+
 Benötigt `bubblewrap`. Ab Ubuntu 24.04 muss AppArmor `bwrap` einmalig erlauben:
 
 ```bash
