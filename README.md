@@ -122,6 +122,30 @@ Dient zum starten von Windows Spielen via Proton.
 
 Startet ein Steam-Spiel über die App-ID.
 
+### WithPad
+
+Startet RetroArch oder ein natives Spiel so, dass es nur die SNES- oder nur die NES-Pads sieht:
+
+```text
+/home/retro/PixelDiskOne/WithPad.sh snes /home/retro/Games/SecretOfManaRemaster/secretofmana
+```
+
+RetroArch wird automatisch erkannt, die Pads sind dann unabhängig vom USB-Port Spieler 1 und 2. Ein `--appendconfig` mit `nes-pads.cfg`/`snes-pads.cfg` muss dabei aus dem Befehl raus:
+
+```text
+/home/retro/PixelDiskOne/WithPad.sh snes retroarch -L "snes9x2010_libretro.so" "/home/retro/Roms/snes/Super Mario Kart (U) [!].smc.zip"
+```
+
+Benötigt `bubblewrap`. Ab Ubuntu 24.04 muss AppArmor `bwrap` einmalig erlauben:
+
+```bash
+cd "$(mktemp -d)"
+apt-get download apparmor-profiles
+dpkg-deb -x apparmor-profiles*.deb x
+sudo install -m 644 x/usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
 ### PixelDiskOne-Updater
 
 Zieht die letze Version des Repos von Github.
